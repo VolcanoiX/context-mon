@@ -1,0 +1,38 @@
+{
+  "thresholds": {
+    "warnPercent": 25,
+    "criticalPercent": 30,
+    "hysteresisPercent": 3
+  },
+  "detectors": {
+    "heavyStepTokens": 10000,
+    "errorLoopCount": 3,
+    "cacheMissMinContext": 20000,
+    "cacheMissDropBelow": 0.2,
+    "cacheMissPrevMin": 0.5
+  },
+  "notifications": {
+    "chatBanner": true,
+    "windowsToast": true,
+    "modelHintAtWarn": true,
+    "modelHintAtCritical": true,
+    "modelHintOnErrorLoop": true
+  },
+  "modelWindows": {
+    "gemini-4": 1000000,
+    "gemini-3": 1000000,
+    "gemini-2.5": 1000000,
+    "gemini-2.0": 1000000,
+    "gemini-1.5": 1000000,
+    "claude-sonnet-4": 200000,
+    "claude-opus-4": 200000,
+    "claude-3": 200000,
+    "claude": 200000,
+    "gpt-5": 400000,
+    "gpt-4.1": 1000000,
+    "gpt-4o": 128000,
+    "o3": 200000,
+    "o4": 200000,
+    "default": 200000
+  }
+}

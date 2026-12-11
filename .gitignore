@@ -1,0 +1,29 @@
+# Dependencies (plugin uses Node.js stdlib only, ignore if installed locally)
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Local runtime state, handoffs & personal overrides
+.context_mon_state.json
+HANDOFF.md
+config.local.json
+.env
+.env.*
+*.log
+coverage/
+tmp/
+temp/
+
+# OS files
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Editors & IDEs
+.vscode/
+.idea/
+*.swp
+*.swo
+*~

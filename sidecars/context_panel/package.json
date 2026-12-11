@@ -1,0 +1,6 @@
+{
+  "name": "context_panel",
+  "version": "0.2.0",
+  "type": "module",
+  "description": "Native Antigravity aux-pane sidecar for context-mon"
+}

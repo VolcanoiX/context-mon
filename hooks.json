@@ -1,0 +1,30 @@
+{
+  "context-mon": {
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "node hooks/on-invocation.js",
+        "timeout": 5
+      }
+    ],
+    "PostInvocation": [
+      {
+        "type": "command",
+        "command": "node hooks/on-invocation.js",
+        "timeout": 5
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node hooks/on-post-tool.js",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}
