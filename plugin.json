@@ -1,7 +1,7 @@
 {
   "name": "context-mon",
   "displayName": "Context Monitor",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Lightweight session context window monitor with a live aux-pane UI panel: zero-token 25%/30% alerts, Windows Toast notifications, heaviest context consumers, prompt cache tracking, API-equivalent token/cost analytics, tool error-loop detection, and 1-step Handoff.",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [
