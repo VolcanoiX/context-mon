@@ -8,7 +8,8 @@ const path = require('node:path');
 const { loadConfig, DEFAULT_CONFIG_PATH } = require('../lib/config');
 const { analyzeTranscriptFile } = require('../lib/transcript');
 const { getStateFilePath, loadState } = require('../lib/state');
-const { formatCliStatus, formatTokens } = require('../lib/format');
+const { formatCliStatus, formatCliUsage, formatTokens } = require('../lib/format');
+const { computeUsageReport } = require('../lib/usage');
 const { sendWindowsToast } = require('../lib/notify');
 const {
   buildHandoffTemplate,
@@ -106,6 +107,27 @@ async function main() {
     return;
   }
 
+  if (cmd === 'usage') {
+    const { transcriptPath, conversationId } = resolveTranscriptAndArtifactDir(args);
+    const home = os.homedir();
+    const appDataDirs = ['antigravity', 'antigravity-ide', 'antigravity-cli']
+      .map((p) => path.join(home, '.gemini', p))
+      .filter((d) => fs.existsSync(path.join(d, 'brain')));
+    const report = computeUsageReport({
+      currentTranscriptPath: transcriptPath,
+      currentConversationId: conversationId,
+      appDataDirs,
+      config,
+    });
+    if (args.json) {
+      console.log(JSON.stringify(report, null, 2));
+      return;
+    }
+    const period = typeof args.period === 'string' ? args.period : 'all';
+    console.log(formatCliUsage(report, period));
+    return;
+  }
+
   if (cmd === 'handoff') {
     const { transcriptPath, artifactDir, conversationId } = resolveTranscriptAndArtifactDir(args);
     const metrics = analyzeTranscriptFile(transcriptPath, config, args.model || '');
@@ -168,7 +190,7 @@ async function main() {
   }
 
   console.error(`Unknown command: ${cmd}`);
-  console.error('Usage: node scripts/cli.js <status|top|handoff|config|test-toast> [options]');
+  console.error('Usage: node scripts/cli.js <status|top|usage|handoff|config|test-toast> [options]');
   process.exitCode = 1;
 }
 

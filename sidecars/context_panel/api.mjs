@@ -11,6 +11,8 @@ const require = createRequire(import.meta.url);
 
 let cachedLibSig = '';
 let cachedLibs = null;
+let cachedUsageScan = null;
+const USAGE_SCAN_TTL_MS = 10000;
 
 function fileSig(filePath) {
   if (!filePath) return 'none';
@@ -34,7 +36,7 @@ function getUiVersion() {
 }
 
 function loadLibsFresh() {
-  const libFiles = ['config.js', 'transcript.js', 'state.js', 'notify.js', 'format.js', 'handoff.js'];
+  const libFiles = ['config.js', 'transcript.js', 'state.js', 'notify.js', 'format.js', 'handoff.js', 'usage.js'];
   const sig = libFiles.map((f) => fileSig(join(LIB_DIR, f))).join('|');
   if (cachedLibs && sig === cachedLibSig) return cachedLibs;
 
@@ -53,8 +55,10 @@ function loadLibsFresh() {
     stateMod: require(join(LIB_DIR, 'state.js')),
     notifyMod: require(join(LIB_DIR, 'notify.js')),
     handoffMod: require(join(LIB_DIR, 'handoff.js')),
+    usageMod: require(join(LIB_DIR, 'usage.js')),
   };
   cachedLibSig = sig;
+  cachedUsageScan = null;
   return cachedLibs;
 }
 
@@ -146,7 +150,7 @@ export function locateConversationFiles(conversationId, env = process.env) {
 }
 
 export function getStatusSnapshot({ conversationId = '', etag = '', env = process.env } = {}) {
-  const { configMod, transcriptMod, stateMod } = loadLibsFresh();
+  const { configMod, transcriptMod, stateMod, usageMod } = loadLibsFresh();
   const config = configMod.loadConfig(env);
   const located = locateConversationFiles(conversationId, env);
   const statePath = stateMod.getStateFilePath({
@@ -172,6 +176,7 @@ export function getStatusSnapshot({ conversationId = '', etag = '', env = proces
 
   const metrics = transcriptMod.analyzeTranscriptFile(located.transcriptPath, config);
   const state = stateMod.loadState(statePath, located.conversationId);
+  const sessionUsage = usageMod.computeSessionUsage(located.transcriptPath, located.conversationId, config);
 
   // Compact history series for SVG sparkline (cap to last 60 planner steps)
   const history = (metrics.steps || []).slice(-60).map((s) => ({
@@ -195,16 +200,70 @@ export function getStatusSnapshot({ conversationId = '', etag = '', env = proces
       ...metrics,
       steps: undefined,
     },
+    sessionUsage,
     history,
     state,
     config: {
       thresholds: config.thresholds,
       detectors: config.detectors,
       notifications: config.notifications,
+      costTracking: config.costTracking,
+      userModelPricingKeys: config._meta.userModelPricingKeys || [],
       modelWindows: config.modelWindows,
       userConfigPath: config._meta.userConfigPath,
     },
   };
+}
+
+export function getUsageSnapshot({ conversationId = '', force = false, env = process.env, nowMs } = {}) {
+  const { configMod, usageMod } = loadLibsFresh();
+  const config = configMod.loadConfig(env);
+  if (config.costTracking?.enabled === false) {
+    return {
+      enabled: false,
+      userConfigPath: config._meta.userConfigPath,
+    };
+  }
+
+  const located = locateConversationFiles(conversationId, env);
+  const appDataDirs = resolveAppDataDirs(env);
+  const cacheKey = [
+    located.conversationId,
+    fileSig(located.transcriptPath),
+    fileSig(config._meta.userConfigPath),
+    appDataDirs.join(';'),
+  ].join('|');
+
+  const now = nowMs ?? Date.now();
+  if (
+    !force &&
+    nowMs === undefined &&
+    cachedUsageScan &&
+    cachedUsageScan.key === cacheKey &&
+    now - cachedUsageScan.at < USAGE_SCAN_TTL_MS
+  ) {
+    return cachedUsageScan.data;
+  }
+
+  const report = usageMod.computeUsageReport({
+    currentTranscriptPath: located.transcriptPath,
+    currentConversationId: located.conversationId,
+    appDataDirs,
+    config,
+    nowMs: now,
+  });
+
+  const data = {
+    ...report,
+    conversationId: located.conversationId,
+    userConfigPath: config._meta.userConfigPath,
+    userModelPricingKeys: config._meta.userModelPricingKeys || [],
+  };
+
+  if (nowMs === undefined) {
+    cachedUsageScan = { key: cacheKey, at: now, data };
+  }
+  return data;
 }
 
 export function updatePanelConfig(body = {}, env = process.env) {
@@ -242,7 +301,63 @@ export function updatePanelConfig(body = {}, env = process.env) {
   }
 
   const { configMod } = loadLibsFresh();
+
+  if (typeof body.deleteModelPricingKey === 'string' && body.deleteModelPricingKey.trim()) {
+    const keyToDelete = body.deleteModelPricingKey.trim();
+    const res = configMod.deleteUserModelPricing(keyToDelete, env);
+    cachedUsageScan = null;
+    return {
+      ok: true,
+      userConfigPath: res.path,
+      config: {
+        thresholds: res.config.thresholds,
+        detectors: res.config.detectors,
+        notifications: res.config.notifications,
+        costTracking: res.config.costTracking,
+        userModelPricingKeys: res.config._meta.userModelPricingKeys || [],
+        modelWindows: res.config.modelWindows,
+      },
+    };
+  }
+
+  if (body.costTracking && typeof body.costTracking === 'object') {
+    patch.costTracking = {};
+    if (typeof body.costTracking.enabled === 'boolean') {
+      patch.costTracking.enabled = body.costTracking.enabled;
+    }
+    if (body.costTracking.modelPricing && typeof body.costTracking.modelPricing === 'object') {
+      const cleanedPricing = {};
+      for (const [rawKey, rawVal] of Object.entries(body.costTracking.modelPricing)) {
+        const key = String(rawKey || '').trim();
+        if (!key) continue;
+        if (rawVal === null || rawVal === false) {
+          cleanedPricing[key] = null;
+          continue;
+        }
+        if (rawVal && typeof rawVal === 'object') {
+          const input = Number(rawVal.input);
+          const output = Number(rawVal.output);
+          const cacheRead = rawVal.cacheRead !== undefined ? Number(rawVal.cacheRead) : input;
+          if (
+            Number.isFinite(input) &&
+            input >= 0 &&
+            Number.isFinite(output) &&
+            output >= 0 &&
+            Number.isFinite(cacheRead) &&
+            cacheRead >= 0
+          ) {
+            cleanedPricing[key] = { input, cacheRead, output };
+          }
+        }
+      }
+      if (Object.keys(cleanedPricing).length > 0) {
+        patch.costTracking.modelPricing = cleanedPricing;
+      }
+    }
+  }
+
   const saved = configMod.saveUserConfig(patch, env);
+  cachedUsageScan = null;
   return {
     ok: true,
     userConfigPath: saved.path,
@@ -250,6 +365,8 @@ export function updatePanelConfig(body = {}, env = process.env) {
       thresholds: saved.config.thresholds,
       detectors: saved.config.detectors,
       notifications: saved.config.notifications,
+      costTracking: saved.config.costTracking,
+      userModelPricingKeys: saved.config._meta.userModelPricingKeys || [],
       modelWindows: saved.config.modelWindows,
     },
   };

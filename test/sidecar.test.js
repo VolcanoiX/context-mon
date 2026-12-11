@@ -100,6 +100,42 @@ test('sidecar api getStatusSnapshot returns metrics, history, and honors etag', 
     const handoffText = fs.readFileSync(hRes.handoffPath, 'utf8');
     assert.match(handoffText, /Test Handoff/);
     assert.match(handoffText, /Continue phase 2/);
+
+    // Usage snapshot and custom model pricing override + toggle
+    assert.equal(snap1.sessionUsage.enabled, true);
+    assert.equal(snap1.sessionUsage.hasPricedModels, true);
+    assert.ok(snap1.sessionUsage.pricedCostUsd > 0);
+
+    const usage1 = api.getUsageSnapshot({ conversationId: convId, force: true, env });
+    assert.equal(usage1.enabled, true);
+    assert.equal(usage1.session.steps, 2);
+    assert.equal(usage1.periods['30d'].conversations, 1);
+
+    const priceSaved = api.updatePanelConfig(
+      {
+        costTracking: {
+          modelPricing: {
+            'gemini-4-neon-high': { input: 2.5, cacheRead: 0.25, output: 12.0 },
+          },
+        },
+      },
+      env
+    );
+    assert.equal(priceSaved.ok, true);
+    assert.deepEqual(priceSaved.config.costTracking.modelPricing['gemini-4-neon-high'], {
+      input: 2.5,
+      cacheRead: 0.25,
+      output: 12.0,
+    });
+    assert.ok(priceSaved.config.userModelPricingKeys.includes('gemini-4-neon-high'));
+
+    const priceDeleted = api.updatePanelConfig({ deleteModelPricingKey: 'gemini-4-neon-high' }, env);
+    assert.equal(priceDeleted.ok, true);
+    assert.equal(priceDeleted.config.costTracking.modelPricing['gemini-4-neon-high'], undefined);
+
+    api.updatePanelConfig({ costTracking: { enabled: false } }, env);
+    const usageOff = api.getUsageSnapshot({ conversationId: convId, force: true, env });
+    assert.equal(usageOff.enabled, false);
   } finally {
     fs.rmSync(tmpAppData, { recursive: true, force: true });
   }

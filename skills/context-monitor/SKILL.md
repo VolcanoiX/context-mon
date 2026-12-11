@@ -67,5 +67,6 @@ node "$env:USERPROFILE\.gemini\config\plugins\context-mon\scripts\cli.js" config
 Key editable settings:
 - `thresholds.warnPercent` (default `25`), `thresholds.criticalPercent` (default `30`), `thresholds.hysteresisPercent` (default `3`).
 - `detectors.heavyStepTokens` (default `10000`), `detectors.errorLoopCount` (default `3`), `detectors.cacheMissDropBelow` (default `0.2`).
-- `notifications`: `chatBanner`, `windowsToast`, `modelHintAtCritical`, `modelHintOnErrorLoop`.
+- `notifications`: `chatBanner`, `windowsToast`, `modelHintAtWarn`, `modelHintAtCritical`, `modelHintOnErrorLoop`.
+- `costTracking.enabled` (default `true`) and `costTracking.modelPricing`: official/custom API pricing (`input`, `cacheRead`, `output` per 1M tokens). Run `node "$env:USERPROFILE\.gemini\config\plugins\context-mon\scripts\cli.js" usage` for API-equivalent spend across session / 5h / today / 7d / 30d.
 - `modelWindows`: passport context window sizes by model name or prefix.

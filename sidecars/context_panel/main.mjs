@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { SidecarApp, Response } from 'sidecar_sdk';
 import {
   getStatusSnapshot,
+  getUsageSnapshot,
   updatePanelConfig,
   runPanelHandoff,
   triggerTestToast,
@@ -59,6 +60,12 @@ app.api('/api/status', (data) => {
   const conversationId = data.conversationId || app.config.conversationId || '';
   const etag = typeof data.etag === 'string' ? data.etag : '';
   return getStatusSnapshot({ conversationId, etag, env: process.env });
+}, 'GET');
+
+app.api('/api/usage', (data) => {
+  const conversationId = data.conversationId || app.config.conversationId || '';
+  const force = data.force === '1' || data.force === 'true' || data.force === true;
+  return getUsageSnapshot({ conversationId, force, env: process.env });
 }, 'GET');
 
 app.api('/api/config', (data) => {

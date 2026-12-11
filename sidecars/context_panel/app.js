@@ -14,6 +14,10 @@
     etag: '',
     uiVersion: '',
     snapshot: null,
+    usageReport: null,
+    activeTab: 'overview',
+    activeUsagePeriod: 'session',
+    lastUsageFetchAt: 0,
     settingsLoaded: false,
     pollTimer: 0,
     toastTimer: 0,
@@ -32,6 +36,16 @@
     return `${(Number(p) || 0).toFixed(1)}%`;
   }
 
+  function fmtUsd(amount) {
+    if (amount === null || amount === undefined || !Number.isFinite(Number(amount))) {
+      return '—';
+    }
+    const n = Number(amount);
+    if (n === 0) return '$0.00';
+    if (Math.abs(n) < 0.01) return `$${n.toFixed(4)}`;
+    return `$${n.toFixed(2)}`;
+  }
+
   function showToast(msg) {
     const el = $('toast');
     el.textContent = msg;
@@ -41,6 +55,7 @@
   }
 
   function selectTab(name) {
+    appState.activeTab = name;
     document.querySelectorAll('.tab').forEach((btn) => {
       const active = btn.dataset.tab === name;
       btn.classList.toggle('active', active);
@@ -49,6 +64,9 @@
     document.querySelectorAll('.tab-panel').forEach((panel) => {
       panel.classList.toggle('active', panel.id === `tab-${name}`);
     });
+    if (name === 'usage') {
+      fetchUsage(false);
+    }
   }
 
   function renderChart(history, thresholds) {
@@ -230,6 +248,52 @@
       .replace(/"/g, '&quot;');
   }
 
+  function renderCustomPricingList(cfg) {
+    const listEl = $('custom-pricing-list');
+    const datalist = $('price-model-list');
+    if (!listEl) return;
+
+    const pricing = cfg?.costTracking?.modelPricing || {};
+    const userKeys = Array.isArray(cfg?.userModelPricingKeys) ? cfg.userModelPricingKeys : [];
+
+    // Populate datalist with active model, unpriced models from usage, and known keys
+    if (datalist) {
+      const suggestions = new Set();
+      if (appState.snapshot?.metrics?.model) suggestions.add(appState.snapshot.metrics.model);
+      for (const m of appState.snapshot?.sessionUsage?.unpricedModels || []) suggestions.add(m);
+      for (const m of appState.usageReport?.periods?.['30d']?.unpricedModels || []) suggestions.add(m);
+      for (const k of Object.keys(pricing)) suggestions.add(k);
+      datalist.innerHTML = Array.from(suggestions)
+        .filter((s) => s && s !== 'unknown')
+        .map((s) => `<option value="${escapeHtml(s)}">`)
+        .join('');
+    }
+
+    if (userKeys.length === 0) {
+      listEl.innerHTML = '<div class="muted text-xs">Пользовательских переопределений пока нет — действуют официальные тарифы по умолчанию.</div>';
+      return;
+    }
+
+    listEl.innerHTML = '';
+    for (const key of userKeys) {
+      const val = pricing[key];
+      const row = document.createElement('div');
+      row.className = 'custom-price-row';
+      const rateText = val && typeof val === 'object'
+        ? `in $${val.input} · cache $${val.cacheRead ?? val.input} · out $${val.output}`
+        : 'тариф отключён (только токены)';
+      row.innerHTML = `
+        <div class="custom-price-info">
+          <span class="custom-price-model mono">${escapeHtml(key)}</span>
+          <span class="muted mono">${escapeHtml(rateText)}</span>
+        </div>
+        <button type="button" class="custom-price-del" title="Удалить пользовательский тариф" aria-label="Удалить">×</button>
+      `;
+      row.querySelector('.custom-price-del').addEventListener('click', () => deleteCustomPrice(key));
+      listEl.appendChild(row);
+    }
+  }
+
   function populateSettings(cfg) {
     if (!cfg) return;
     $('cfg-warn').value = cfg.thresholds?.warnPercent ?? 25;
@@ -244,7 +308,215 @@
     $('cfg-hint-warn').checked = cfg.notifications?.modelHintAtWarn !== false;
     $('cfg-hint-crit').checked = cfg.notifications?.modelHintAtCritical !== false;
     $('cfg-hint-err').checked = cfg.notifications?.modelHintOnErrorLoop !== false;
+    $('cfg-cost-enabled').checked = cfg.costTracking?.enabled !== false;
     $('cfg-path').textContent = cfg.userConfigPath ? `Файл настроек: ${cfg.userConfigPath}` : '';
+    renderCustomPricingList(cfg);
+  }
+
+  function renderSessionCostStrip(sessionUsage, costEnabled) {
+    const strip = $('session-cost-strip');
+    if (!costEnabled || !sessionUsage || sessionUsage.enabled === false || !sessionUsage.steps) {
+      strip.classList.add('hidden');
+      return;
+    }
+
+    strip.classList.remove('hidden');
+    const valEl = $('strip-cost-val');
+    const subEl = $('strip-cost-sub');
+
+    if (sessionUsage.hasPricedModels) {
+      valEl.textContent = sessionUsage.hasUnpricedModels
+        ? `${fmtUsd(sessionUsage.pricedCostUsd)}*`
+        : fmtUsd(sessionUsage.pricedCostUsd);
+      const parts = [`${fmtTokens(sessionUsage.totalTokens)} tok`];
+      if (sessionUsage.cacheSavedUsd > 0) {
+        parts.push(`кэш −${fmtUsd(sessionUsage.cacheSavedUsd)}`);
+      }
+      subEl.textContent = parts.join(' · ');
+    } else {
+      valEl.textContent = `${fmtTokens(sessionUsage.totalTokens)} tok`;
+      subEl.textContent = 'нет тарифа API';
+    }
+  }
+
+  const PERIOD_LABELS = {
+    session: 'Текущая сессия',
+    '5h': 'Последние 5 часов',
+    today: 'Сегодня',
+    '7d': 'Последние 7 дней',
+    '30d': 'Последние 30 дней',
+  };
+
+  function getUsageSlice(report, periodKey) {
+    if (!report || !report.enabled) return null;
+    if (periodKey === 'session') return report.session;
+    return report.periods?.[periodKey] || null;
+  }
+
+  function renderUsageView() {
+    const report = appState.usageReport;
+    const disabledEl = $('usage-disabled');
+    const contentEl = $('usage-content');
+
+    if (report && report.enabled === false) {
+      disabledEl.classList.remove('hidden');
+      contentEl.classList.add('hidden');
+      return;
+    }
+    disabledEl.classList.add('hidden');
+    contentEl.classList.remove('hidden');
+
+    if (!report) return;
+
+    const pKey = appState.activeUsagePeriod;
+    document.querySelectorAll('.usage-pills .pill').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.period === pKey);
+    });
+    document.querySelectorAll('.usage-mini').forEach((card) => {
+      card.classList.toggle('active', card.dataset.period === pKey);
+    });
+
+    // Update 4-period summary cards
+    for (const k of ['5h', 'today', '7d', '30d']) {
+      const s = report.periods?.[k];
+      const costEl = $(`sum-${k}-cost`);
+      const subEl = $(`sum-${k}-sub`);
+      if (!s || s.steps === 0) {
+        costEl.textContent = '$0.00';
+        subEl.textContent = '0 tok';
+      } else {
+        costEl.textContent = s.hasPricedModels
+          ? `${fmtUsd(s.pricedCostUsd)}${s.hasUnpricedModels ? '*' : ''}`
+          : 'нет тарифа';
+        subEl.textContent = `${fmtTokens(s.totalTokens)} tok · ${s.conversations} чат.`;
+      }
+    }
+
+    const slice = getUsageSlice(report, pKey);
+    if (!slice) return;
+
+    $('usage-period-title').textContent = PERIOD_LABELS[pKey] || pKey;
+    $('usage-period-meta').textContent =
+      pKey === 'session'
+        ? `${slice.steps} шагов`
+        : `${slice.conversations} чат. · ${slice.steps} шагов`;
+
+    const costValEl = $('usage-cost-val');
+    const unpricedChip = $('usage-unpriced-chip');
+    const costSubEl = $('usage-cost-sub');
+
+    if (slice.steps === 0) {
+      costValEl.textContent = '$0.00';
+      unpricedChip.classList.add('hidden');
+      costSubEl.textContent = 'Нет шагов за выбранный период';
+    } else if (slice.hasPricedModels) {
+      costValEl.textContent = fmtUsd(slice.pricedCostUsd);
+      unpricedChip.classList.toggle('hidden', !slice.hasUnpricedModels);
+      const subParts = ['эквивалент официального API'];
+      if (slice.cacheSavedUsd > 0) {
+        subParts.push(`без кэша ${fmtUsd(slice.noCacheCostUsd)} · кэш сэкономил ${fmtUsd(slice.cacheSavedUsd)}`);
+      }
+      costSubEl.textContent = subParts.join(' · ');
+    } else {
+      costValEl.textContent = 'Нет тарифа';
+      unpricedChip.classList.add('hidden');
+      costSubEl.textContent = `Показан расход в токенах — задайте тариф для ${slice.unpricedModels.join(', ')} в Настройках`;
+    }
+
+    $('u-tok-in').textContent = fmtTokens(slice.inputTokens);
+    $('u-tok-cache').textContent = fmtTokens(slice.cacheReadTokens);
+    $('u-tok-out').textContent = fmtTokens(slice.outputTokens);
+    $('u-tok-total').textContent = fmtTokens(slice.totalTokens);
+
+    const modelsEl = $('usage-models-list');
+    const models = slice.byModel || [];
+    $('usage-models-meta').textContent = `${models.length} модел.`;
+
+    if (models.length === 0) {
+      modelsEl.innerHTML = '<div class="muted text-xs">Нет данных за выбранный период</div>';
+      return;
+    }
+
+    const maxTokens = Math.max(...models.map((m) => m.totalTokens), 1);
+    modelsEl.innerHTML = '';
+
+    for (const m of models) {
+      const sharePct = Math.max(4, Math.round((m.totalTokens / maxTokens) * 100));
+      const row = document.createElement('div');
+      row.className = 'usage-model-row';
+
+      const rightHtml = m.priced
+        ? `<span class="usage-model-cost mono">${fmtUsd(m.costUsd)}</span>`
+        : `<span class="usage-unpriced-tag">нет тарифа</span><button type="button" class="usage-add-price-btn" data-model="${escapeHtml(m.model)}">+ тариф</button>`;
+
+      const savedPart = m.priced && m.cacheSavedUsd > 0 ? ` · кэш −${fmtUsd(m.cacheSavedUsd)}` : '';
+      row.innerHTML = `
+        <div class="usage-model-top">
+          <span class="usage-model-name mono" title="${escapeHtml(m.model)}">${escapeHtml(m.model)}</span>
+          <div class="usage-model-right">${rightHtml}</div>
+        </div>
+        <div class="usage-model-sub mono">
+          in ${fmtTokens(m.inputTokens)} · cache ${fmtTokens(m.cacheReadTokens)} · out ${fmtTokens(m.outputTokens)} · ${m.steps} шагов${savedPart}
+        </div>
+        <div class="heavy-bar-bg">
+          <div class="heavy-bar-fill" style="width:${sharePct}%"></div>
+        </div>
+      `;
+
+      const addBtn = row.querySelector('.usage-add-price-btn');
+      if (addBtn) {
+        addBtn.addEventListener('click', () => {
+          $('price-model').value = m.model;
+          selectTab('settings');
+          $('price-input').focus();
+        });
+      }
+
+      modelsEl.appendChild(row);
+    }
+  }
+
+  async function fetchUsage(force = false) {
+    const now = Date.now();
+    if (!force && appState.usageReport && now - appState.lastUsageFetchAt < 10000) {
+      renderUsageView();
+      return;
+    }
+    try {
+      const q = new URLSearchParams();
+      if (overrideConvId) q.set('conversationId', overrideConvId);
+      if (force) q.set('force', '1');
+      const resp = await fetch(`/api/usage?${q.toString()}`);
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      appState.usageReport = await resp.json();
+      appState.lastUsageFetchAt = Date.now();
+      renderUsageView();
+      if (appState.snapshot?.config) {
+        renderCustomPricingList(appState.snapshot.config);
+      }
+    } catch {
+      $('usage-cost-sub').textContent = 'Не удалось загрузить статистику расхода';
+    }
+  }
+
+  async function deleteCustomPrice(modelKey) {
+    try {
+      const resp = await fetch('/api/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ deleteModelPricingKey: modelKey }),
+      });
+      const data = await resp.json();
+      if (!resp.ok || !data.ok) throw new Error(data.error || 'delete failed');
+      showToast(`Тариф для ${modelKey} удалён`);
+      appState.etag = '';
+      appState.settingsLoaded = false;
+      appState.lastUsageFetchAt = 0;
+      await poll(true);
+      if (appState.activeTab === 'usage') fetchUsage(true);
+    } catch (err) {
+      showToast(`Ошибка: ${err.message}`);
+    }
   }
 
   function renderSnapshot(snap) {
@@ -258,9 +530,17 @@
     $('model-badge').textContent = m.model || '—';
     $('model-badge').title = `Модель: ${m.model || 'unknown'} · Чат: ${snap.conversationId || '—'}`;
 
+    const costEnabled = cfg.costTracking?.enabled !== false;
+    $('tab-btn-usage').classList.toggle('hidden', !costEnabled);
+    if (!costEnabled && appState.activeTab === 'usage') {
+      selectTab('overview');
+    }
+
     if (!appState.settingsLoaded) {
       populateSettings(cfg);
       appState.settingsLoaded = true;
+    } else {
+      renderCustomPricingList(cfg);
     }
 
     if (!m.hasData) {
@@ -357,8 +637,13 @@
     $('m-steps-val').textContent = `${m.userTurnCount || 0} сообщ. · ${m.stepCount} шагов`;
     $('m-steps-sub').textContent = `output: ${fmtTokens(m.totalOutputTokens)}`;
 
+    renderSessionCostStrip(snap.sessionUsage, costEnabled);
     renderChart(snap.history || [], cfg.thresholds);
     renderHeaviest(m.heaviestSteps || [], cfg.detectors?.heavyStepTokens);
+
+    if (costEnabled && appState.activeTab === 'usage') {
+      fetchUsage(false);
+    }
   }
 
   async function poll(force = false) {
@@ -455,7 +740,20 @@
     btn.addEventListener('click', () => selectTab(btn.dataset.tab));
   });
 
-  $('btn-refresh').addEventListener('click', () => poll(true));
+  $('btn-refresh').addEventListener('click', () => {
+    poll(true);
+    if (appState.activeTab === 'usage') fetchUsage(true);
+  });
+
+  $('session-cost-strip').addEventListener('click', () => selectTab('usage'));
+
+  document.querySelectorAll('.usage-pills .pill, .usage-mini').forEach((el) => {
+    el.addEventListener('click', () => {
+      if (!el.dataset.period) return;
+      appState.activeUsagePeriod = el.dataset.period;
+      renderUsageView();
+    });
+  });
   $('btn-heaviest-more').addEventListener('click', () => {
     appState.visibleHeaviest = Math.min(20, appState.visibleHeaviest + 5);
     if (appState.snapshot) {
@@ -504,6 +802,9 @@
           modelHintAtCritical: $('cfg-hint-crit').checked,
           modelHintOnErrorLoop: $('cfg-hint-err').checked,
         },
+        costTracking: {
+          enabled: $('cfg-cost-enabled').checked,
+        },
       };
       const resp = await fetch('/api/config', {
         method: 'POST',
@@ -515,7 +816,50 @@
       statusEl.textContent = 'Сохранено!';
       showToast('Настройки сохранены (активны для панели и хуков)');
       appState.etag = '';
+      appState.settingsLoaded = false;
+      appState.lastUsageFetchAt = 0;
       poll(true);
+    } catch (err) {
+      statusEl.textContent = `Ошибка: ${err.message}`;
+    }
+  });
+
+  $('pricing-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const statusEl = $('price-save-status');
+    const model = $('price-model').value.trim();
+    const input = Number($('price-input').value);
+    const cacheRead = Number($('price-cache').value);
+    const output = Number($('price-output').value);
+    if (!model || !Number.isFinite(input) || !Number.isFinite(cacheRead) || !Number.isFinite(output)) {
+      statusEl.textContent = 'Проверьте значения';
+      return;
+    }
+    statusEl.textContent = 'Сохраняю…';
+    try {
+      const resp = await fetch('/api/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          costTracking: {
+            modelPricing: {
+              [model]: { input, cacheRead, output },
+            },
+          },
+        }),
+      });
+      const data = await resp.json();
+      if (!resp.ok || !data.ok) throw new Error(data.error || 'save failed');
+      statusEl.textContent = 'Сохранено!';
+      showToast(`Тариф для ${model} сохранён`);
+      $('price-model').value = '';
+      $('price-input').value = '';
+      $('price-cache').value = '';
+      $('price-output').value = '';
+      appState.etag = '';
+      appState.settingsLoaded = false;
+      appState.lastUsageFetchAt = 0;
+      await poll(true);
     } catch (err) {
       statusEl.textContent = `Ошибка: ${err.message}`;
     }
