@@ -45,9 +45,11 @@ async function main() {
 
   const { alerts, nextState } = evaluateDetectors(metrics, state, config);
 
-  // Persist state when metrics advanced or alerts fired
+  // Persist state when metrics advanced, pending fileGuard events drained, or alerts fired
+  const hadPendingFileGuard = (state.fileGuard?.pendingEvents?.length || 0) > 0;
   if (
     alerts.length > 0 ||
+    hadPendingFileGuard ||
     nextState.lastEvaluatedStepIndex !== state.lastEvaluatedStepIndex ||
     nextState.triggeredThresholds.length !== state.triggeredThresholds.length
   ) {
@@ -65,27 +67,22 @@ async function main() {
     sendWindowsToast(formatted.toastTitle, formatted.toastBody);
   }
 
-  const showBanner = Boolean(config.notifications?.chatBanner && formatted.userMarkdown);
+  // Note: Do NOT attach `systemMessage.metadata` (e.g. `metadata.user_markdown`):
+  // Antigravity's Go hook runner (`utils.scrubMessage` in proto_utils.go:34) panics with
+  // "type mismatch: cannot convert string to message" on any non-empty map<string, string>
+  // field in hook output, which drops the entire `injectSteps` payload.
   const hasModelHint = Boolean(formatted.modelSystemMessage);
-
-  if (!showBanner && !hasModelHint) {
+  if (!hasModelHint) {
     process.stdout.write('{}');
     return;
-  }
-
-  const stepPayload = {
-    systemMessage: formatted.modelSystemMessage || '',
-  };
-  if (showBanner) {
-    stepPayload.metadata = {
-      user_markdown: formatted.userMarkdown,
-    };
   }
 
   const output = {
     injectSteps: [
       {
-        systemMessage: stepPayload,
+        systemMessage: {
+          systemMessage: formatted.modelSystemMessage,
+        },
       },
     ],
   };

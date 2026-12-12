@@ -68,5 +68,6 @@ Key editable settings:
 - `thresholds.warnPercent` (default `25`), `thresholds.criticalPercent` (default `30`), `thresholds.hysteresisPercent` (default `3`).
 - `detectors.heavyStepTokens` (default `10000`), `detectors.errorLoopCount` (default `3`), `detectors.cacheMissDropBelow` (default `0.2`).
 - `notifications`: `chatBanner`, `windowsToast`, `modelHintAtWarn`, `modelHintAtCritical`, `modelHintOnErrorLoop`.
+- `fileGuard`: `enabled` (default `true`), `enforceReadLimit` (default `true`, clamps `read_file` via `PreToolUse` to `maxReadTokens`), `autoSplit` (default `false`; when `true`, instructs the model to run `/modular-split` after editing/creating oversized workspace files), `maxFileTokens` (default `3500`), `maxReadTokens` (default `3500`), `excludePatterns`. Run `node "$env:USERPROFILE\.gemini\config\plugins\context-mon\scripts\cli.js" scan --dir "."` to list oversized files.
 - `costTracking.enabled` (default `true`) and `costTracking.modelPricing`: official/custom API pricing (`input`, `cacheRead`, `output` per 1M tokens). Run `node "$env:USERPROFILE\.gemini\config\plugins\context-mon\scripts\cli.js" usage` for API-equivalent spend across session / 5h / today / 7d / 30d.
 - `modelWindows`: passport context window sizes by model name or prefix.

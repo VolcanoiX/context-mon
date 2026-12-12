@@ -136,7 +136,99 @@ test('sidecar api getStatusSnapshot returns metrics, history, and honors etag', 
     api.updatePanelConfig({ costTracking: { enabled: false } }, env);
     const usageOff = api.getUsageSnapshot({ conversationId: convId, force: true, env });
     assert.equal(usageOff.enabled, false);
+
+    // fileGuard settings persist and sync cleanly between panel and hooks
+    const fgSaved = api.updatePanelConfig(
+      {
+        fileGuard: {
+          enabled: true,
+          enforceReadLimit: true,
+          autoSplit: true,
+          maxFileTokens: 4000,
+          maxReadTokens: 3000,
+        },
+      },
+      env
+    );
+    assert.equal(fgSaved.ok, true);
+    assert.equal(fgSaved.config.fileGuard.autoSplit, true);
+    assert.equal(fgSaved.config.fileGuard.maxFileTokens, 4000);
+    assert.equal(fgSaved.config.fileGuard.maxReadTokens, 3000);
+
+    const fgHookCfg = loadConfig(env);
+    assert.equal(fgHookCfg.fileGuard.autoSplit, true);
+    assert.equal(fgHookCfg.fileGuard.maxFileTokens, 4000);
+    assert.equal(fgHookCfg.fileGuard.maxReadTokens, 3000);
+
+    // triggerPanelModularSplit invokes agentapi send-message --as-user with conversationId & /modular-split
+    const mockOutPath = path.join(tmpAppData, 'mock-agentapi-args.json');
+    const mockScriptPath = path.join(tmpAppData, 'mock-agentapi.js');
+    fs.writeFileSync(
+      mockScriptPath,
+      `const fs = require('fs'); fs.writeFileSync(${JSON.stringify(mockOutPath)}, JSON.stringify(process.argv.slice(2)));`,
+      'utf8'
+    );
+    const binDir = path.join(tmpAppData, 'bin');
+    fs.mkdirSync(binDir, { recursive: true });
+    if (process.platform === 'win32') {
+      fs.writeFileSync(
+        path.join(binDir, 'agentapi.bat'),
+        `@echo off\r\n"${process.execPath}" "${mockScriptPath}" %*\r\n`,
+        'utf8'
+      );
+    } else {
+      fs.writeFileSync(
+        path.join(binDir, 'agentapi'),
+        `#!/bin/sh\n"${process.execPath}" "${mockScriptPath}" "$@"\n`,
+        { mode: 0o755 }
+      );
+    }
+
+    const splitRes = await api.triggerPanelModularSplit({
+      conversationId: convId,
+      filePath: 'src/ReviewPage.tsx',
+      env,
+    });
+    assert.equal(splitRes.ok, true);
+    assert.equal(splitRes.conversationId, convId);
+    assert.match(splitRes.prompt, /^\/modular-split /);
+    assert.match(splitRes.prompt, /ReviewPage\.tsx/);
+    const capturedArgs = JSON.parse(fs.readFileSync(mockOutPath, 'utf8'));
+    assert.equal(capturedArgs[0], 'send-message');
+    assert.equal(capturedArgs[1], '--as-user');
+    assert.equal(capturedArgs[2], convId);
+    assert.match(capturedArgs[3], /\/modular-split/);
   } finally {
     fs.rmSync(tmpAppData, { recursive: true, force: true });
   }
+});
+
+test('transcript analyzer immediately reflects /compact CHECKPOINT before next planner step', () => {
+  const { analyzeTranscriptContent } = require('../lib/transcript');
+  const cfg = loadConfig({ CONTEXT_MON_CONFIG_PATH: path.join(os.tmpdir(), 'nonexistent-cm-cfg.json') });
+
+  const beforeNextTurn = [
+    JSON.stringify({ step_index: 1, type: 'USER_INPUT' }),
+    JSON.stringify({ step_index: 2, type: 'PLANNER_RESPONSE', model: 'gemini-4-neon-high', input_tokens: 20000, cache_read_tokens: 0, output_tokens: 500 }),
+    JSON.stringify({ step_index: 50, type: 'PLANNER_RESPONSE', model: 'gemini-4-neon-high', input_tokens: 3000, cache_read_tokens: 260000, output_tokens: 800 }),
+    JSON.stringify({ step_index: 51, type: 'USER_INPUT', content: '/compact' }),
+    JSON.stringify({ step_index: 52, type: 'CHECKPOINT', input_tokens: 2700, cache_read_tokens: 260000, output_tokens: 4500 }),
+  ].join('\n');
+
+  const mPending = analyzeTranscriptContent(beforeNextTurn, cfg);
+  assert.equal(mPending.compactedPending, true);
+  assert.equal(mPending.compactedRecently, true);
+  assert.equal(mPending.preCompactContext, 263000);
+  assert.ok(mPending.currentContext < 50000, `expected post-compact estimate < 50k, got ${mPending.currentContext}`);
+  assert.ok(mPending.percent < 5, `expected post-compact percent < 5%, got ${mPending.percent}`);
+  assert.equal(mPending.heaviestSteps.length, 0);
+  assert.equal(mPending.steps[mPending.steps.length - 1].isCompact, true);
+
+  const afterNextTurn = beforeNextTurn + '\n' +
+    JSON.stringify({ step_index: 54, type: 'PLANNER_RESPONSE', model: 'gemini-4-neon-high', input_tokens: 25400, cache_read_tokens: 0, output_tokens: 300 });
+
+  const mResolved = analyzeTranscriptContent(afterNextTurn, cfg);
+  assert.equal(mResolved.compactedPending, false);
+  assert.equal(mResolved.compactedRecently, true);
+  assert.equal(mResolved.currentContext, 25400);
 });

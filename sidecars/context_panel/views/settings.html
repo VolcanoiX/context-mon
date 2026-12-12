@@ -1,0 +1,149 @@
+      <!-- SETTINGS TAB -->
+      <section id="tab-settings" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-settings">
+        <form id="settings-form" class="card settings-form">
+          <div class="section-head">
+            <span class="section-title">Пороги окна (%)</span>
+          </div>
+          <div class="form-grid">
+            <label class="field">
+              <span>Предупреждение (%)</span>
+              <input id="cfg-warn" type="number" min="1" max="95" step="1" class="input mono">
+            </label>
+            <label class="field">
+              <span>Критический (%)</span>
+              <input id="cfg-crit" type="number" min="1" max="99" step="1" class="input mono">
+            </label>
+            <label class="field">
+              <span>Гистерезис сброса (%)</span>
+              <input id="cfg-hyst" type="number" min="0" max="20" step="1" class="input mono">
+            </label>
+          </div>
+
+          <div class="section-head mt">
+            <span class="section-title">Детекторы</span>
+          </div>
+          <div class="form-grid">
+            <label class="field">
+              <span>Тяжёлый шаг (токенов)</span>
+              <input id="cfg-heavy" type="number" min="1000" step="1000" class="input mono">
+            </label>
+            <label class="field">
+              <span>Цикл ошибок (подряд)</span>
+              <input id="cfg-errloop" type="number" min="1" max="20" step="1" class="input mono">
+            </label>
+            <label class="field">
+              <span>Cache Miss мин. контекст</span>
+              <input id="cfg-cm-min" type="number" min="1000" step="1000" class="input mono">
+            </label>
+            <label class="field">
+              <span>Cache Miss падение ниже (%)</span>
+              <input id="cfg-cm-drop" type="number" min="1" max="95" step="1" class="input mono">
+            </label>
+          </div>
+
+          <div class="section-head mt">
+            <span class="section-title">Уведомления и подсказки</span>
+          </div>
+          <div class="toggles">
+            <label class="toggle-row">
+              <input id="cfg-chat-banner" type="checkbox">
+              <span>Баннеры в чате (user_markdown, 0 токенов)</span>
+            </label>
+            <label class="toggle-row">
+              <input id="cfg-toast" type="checkbox">
+              <span>Системные уведомления Windows (Toast)</span>
+            </label>
+            <label class="toggle-row">
+              <input id="cfg-hint-warn" type="checkbox">
+              <span>Мягкая пауза модели на первом пороге (25%)</span>
+            </label>
+            <label class="toggle-row">
+              <input id="cfg-hint-crit" type="checkbox">
+              <span>Мягкая подсказка модели на критическом пороге (30%)</span>
+            </label>
+            <label class="toggle-row">
+              <input id="cfg-hint-err" type="checkbox">
+              <span>Мягкая подсказка модели при цикле ошибок</span>
+            </label>
+          </div>
+
+          <div class="section-head mt">
+            <span class="section-title">Большие файлы и модульность</span>
+          </div>
+          <div class="toggles">
+            <label class="toggle-row">
+              <input id="cfg-fg-enabled" type="checkbox">
+              <span>Включить контроль больших файлов</span>
+            </label>
+            <label class="toggle-row">
+              <input id="cfg-fg-read-limit" type="checkbox">
+              <span>Ограничивать чтение read_file по лимиту токенов</span>
+            </label>
+            <label class="toggle-row">
+              <input id="cfg-fg-auto-split" type="checkbox">
+              <span>Автоматически делить файлы проекта на модули при правке/создании (если выкл — только баннер и ручной /modular-split)</span>
+            </label>
+          </div>
+          <div class="form-grid" style="margin-top:8px">
+            <label class="field">
+              <span>Порог модульности (токенов)</span>
+              <input id="cfg-fg-max-file" type="number" min="500" max="50000" step="500" class="input mono">
+            </label>
+            <label class="field">
+              <span>Лимит чтения read_file (токенов)</span>
+              <input id="cfg-fg-max-read" type="number" min="500" max="50000" step="500" class="input mono">
+            </label>
+          </div>
+
+          <div class="section-head mt">
+            <span class="section-title">Учёт расхода и стоимости API</span>
+          </div>
+          <div class="toggles">
+            <label class="toggle-row">
+              <input id="cfg-cost-enabled" type="checkbox">
+              <span>Считать расход токенов и стоимость по тарифам API (вкладка «Расход»)</span>
+            </label>
+          </div>
+
+          <div class="form-footer">
+            <button id="btn-save-cfg" type="submit" class="btn primary">Сохранить настройки</button>
+            <span id="cfg-save-status" class="muted text-xs"></span>
+          </div>
+          <div id="cfg-path" class="cfg-path mono muted"></div>
+        </form>
+
+        <form id="pricing-form" class="card settings-form mt">
+          <div class="section-head">
+            <span class="section-title">Свои тарифы моделей ($ / 1M токенов)</span>
+          </div>
+          <p class="muted text-xs" style="margin:0 0 8px">
+            Добавьте или переопределите тариф для любой модели (в том числе превью / кодовых имён). Сохраняется в <code class="mono">costTracking.modelPricing</code>.
+          </p>
+          <div class="pricing-fields">
+            <label class="field">
+              <span>ID модели или префикс</span>
+              <input id="price-model" type="text" list="price-model-list" class="input mono" placeholder="например: gemini-4-neon-high" required>
+              <datalist id="price-model-list"></datalist>
+            </label>
+            <div class="form-grid-3">
+              <label class="field">
+                <span>Input $</span>
+                <input id="price-input" type="number" min="0" step="0.001" class="input mono" placeholder="1.25" required>
+              </label>
+              <label class="field">
+                <span>Cache $</span>
+                <input id="price-cache" type="number" min="0" step="0.001" class="input mono" placeholder="0.125" required>
+              </label>
+              <label class="field">
+                <span>Output $</span>
+                <input id="price-output" type="number" min="0" step="0.001" class="input mono" placeholder="10.0" required>
+              </label>
+            </div>
+          </div>
+          <div class="form-footer">
+            <button id="btn-save-price" type="submit" class="btn secondary">Сохранить тариф</button>
+            <span id="price-save-status" class="muted text-xs"></span>
+          </div>
+          <div id="custom-pricing-list" class="custom-pricing-list"></div>
+        </form>
+      </section>

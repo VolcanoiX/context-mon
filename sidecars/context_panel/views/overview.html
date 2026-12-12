@@ -1,0 +1,123 @@
+      <!-- OVERVIEW TAB -->
+      <section id="tab-overview" class="tab-panel active" role="tabpanel" aria-labelledby="tab-btn-overview">
+        <div id="empty-state" class="card empty-card hidden">
+          <div class="empty-title">Ожидание данных сессии…</div>
+          <p class="empty-sub">Отправь первое сообщение в чате, и монитор автоматически начнёт отслеживать контекст, кэш и самые тяжёлые шаги.</p>
+        </div>
+
+        <div id="dashboard" class="dashboard">
+          <!-- Main Progress Card -->
+          <section class="card gauge-card">
+            <div class="gauge-head">
+              <div class="gauge-pct-wrap">
+                <span id="pct-value" class="pct-value">0.0%</span>
+                <span id="status-chip" class="status-chip ok">Норма</span>
+              </div>
+              <div class="gauge-tokens mono">
+                <span id="tokens-current">0</span>
+                <span class="muted">/</span>
+                <span id="tokens-window">200k</span>
+              </div>
+            </div>
+
+            <div class="bar-wrap" aria-label="Заполнение контекстного окна">
+              <div class="bar-track">
+                <div id="bar-cache" class="bar-seg bar-cache" style="width: 0%"></div>
+                <div id="bar-uncached" class="bar-seg bar-uncached" style="width: 0%"></div>
+                <div id="marker-warn" class="bar-marker warn" style="left: 25%" title="Порог предупреждения 25%"></div>
+                <div id="marker-crit" class="bar-marker crit" style="left: 30%" title="Критический порог 30%"></div>
+              </div>
+              <div class="bar-scale">
+                <span>0%</span>
+                <span id="scale-thresholds" class="mono">пороги: 25% · 30%</span>
+                <span>100%</span>
+              </div>
+            </div>
+
+            <div class="legend-row">
+              <span class="legend-item"><i class="dot dot-cache"></i>Cache: <strong id="tok-cache" class="mono">0</strong></span>
+              <span class="legend-item"><i class="dot dot-uncached"></i>Uncached: <strong id="tok-uncached" class="mono">0</strong></span>
+              <span class="legend-item"><i class="dot dot-free"></i>Свободно: <strong id="tok-free" class="mono">0</strong></span>
+            </div>
+          </section>
+
+          <!-- Active Alerts Strip -->
+          <div id="alerts-box" class="alerts-box hidden" role="status" aria-live="polite"></div>
+
+          <!-- 4 Metric Cards -->
+          <div class="metrics-grid">
+            <div class="card metric">
+              <div id="m-crit-label" class="metric-label">До 30%</div>
+              <div id="m-crit-val" class="metric-value mono">—</div>
+              <div id="m-crit-sub" class="metric-sub muted">—</div>
+            </div>
+            <div class="card metric">
+              <div class="metric-label">Cache Hit</div>
+              <div id="m-cache-val" class="metric-value mono">—</div>
+              <div id="m-cache-sub" class="metric-sub muted">эффективность кэша</div>
+            </div>
+            <div class="card metric">
+              <div id="m-forecast-label" class="metric-label">Прогноз до 25%</div>
+              <div id="m-forecast-val" class="metric-value mono">—</div>
+              <div id="m-forecast-sub" class="metric-sub muted">—</div>
+            </div>
+            <div class="card metric">
+              <div class="metric-label">Сессия</div>
+              <div id="m-steps-val" class="metric-value mono">—</div>
+              <div id="m-steps-sub" class="metric-sub muted">—</div>
+            </div>
+          </div>
+
+          <!-- Session Cost Mini-Row -->
+          <button type="button" id="session-cost-strip" class="card cost-strip hidden" title="Открыть вкладку Расход">
+            <div class="cost-strip-left">
+              <span class="cost-strip-label">Расход сессии</span>
+              <span id="strip-cost-val" class="cost-strip-val mono">—</span>
+              <span id="strip-cost-sub" class="cost-strip-sub muted mono"></span>
+            </div>
+            <span class="cost-strip-link">Расход →</span>
+          </button>
+
+          <!-- SVG Growth Sparkline -->
+          <section class="card chart-card">
+            <div class="section-head">
+              <span class="section-title">Рост контекста по шагам</span>
+              <span id="chart-hover" class="chart-hover mono muted">наведи на точку</span>
+            </div>
+            <div id="chart-wrap" class="chart-wrap"></div>
+          </section>
+
+          <!-- Heaviest Steps -->
+          <section class="card">
+            <div class="section-head">
+              <span class="section-title">Пожиратели контекста</span>
+              <span id="heaviest-meta" class="muted text-xs">клик — детали</span>
+            </div>
+            <div id="heaviest-list" class="heaviest-list">
+              <div class="muted text-xs">Пока нет прироста по шагам</div>
+            </div>
+            <div id="heaviest-footer" class="heaviest-footer hidden">
+              <button id="btn-heaviest-more" type="button" class="btn ghost sm">Показать больше (+5)</button>
+              <button id="btn-heaviest-less" type="button" class="btn ghost sm hidden">Свернуть</button>
+            </div>
+          </section>
+
+          <!-- Quick Handoff Actions -->
+          <section class="card actions-card">
+            <div class="section-head">
+              <span class="section-title">Умный Handoff</span>
+              <span id="handoff-status" class="muted text-xs"></span>
+            </div>
+            <div class="handoff-inputs">
+              <input id="handoff-title" type="text" class="input" placeholder="Заголовок (например: Context Monitor — этап 2)">
+              <textarea id="handoff-notes" class="textarea" rows="2" placeholder="Опционально: краткая заметка о прогрессе и следующем шаге..."></textarea>
+            </div>
+            <div class="btn-row">
+              <button id="btn-handoff-file" type="button" class="btn secondary">Сохранить HANDOFF.md</button>
+              <button id="btn-handoff-chat" type="button" class="btn primary">Handoff → Новый чат</button>
+              <button id="btn-test-toast" type="button" class="btn ghost" title="Проверить Windows Toast">Тест Toast</button>
+            </div>
+            <div id="handoff-result" class="handoff-result hidden"></div>
+          </section>
+        </div>
+      </section>

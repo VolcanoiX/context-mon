@@ -1,12 +1,12 @@
 {
   "name": "context-mon",
   "displayName": "Context Monitor",
-  "version": "0.3.1",
-  "description": "Lightweight session context window monitor with a live aux-pane UI panel: zero-token 25%/30% alerts, Windows Toast notifications, heaviest context consumers, prompt cache tracking, API-equivalent token/cost analytics, tool error-loop detection, and 1-step Handoff.",
+  "version": "0.4.2",
+  "description": "Lightweight session context window monitor with a live aux-pane UI panel: 25%/30% alerts, Windows Toast notifications, heaviest context consumers, prompt cache tracking, API-equivalent token/cost analytics, tool error-loop detection, large-file read_file guard & modular-split skill, and 1-step Handoff.",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [
     "Покажи текущий статус контекста и топ пожирателей этой сессии",
-    "Сделай Handoff этой сессии и подготовь перенос в новый чат",
-    "Покажи текущие настройки и пороги context-mon"
+    "Просканируй проект на большие файлы и предложи модульное разделение (/modular-split)",
+    "Сделай Handoff этой сессии и подготовь перенос в новый чат"
   ]
 }

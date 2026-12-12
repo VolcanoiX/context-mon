@@ -16,6 +16,7 @@ $BundleItems = @(
     'hooks.json',
     'config.default.json',
     'README.md',
+    'docs',
     'assets',
     'lib',
     'hooks',
@@ -61,13 +62,46 @@ foreach ($rel in $BundleItems) {
     }
 }
 
+# Clean up obsolete files removed during modular split
+$ObsoleteFiles = @(
+    'sidecars\context_panel\styles.css'
+)
+foreach ($ob in $ObsoleteFiles) {
+    $obPath = Join-Path $TargetPath $ob
+    if (Test-Path $obPath) {
+        Remove-Item -LiteralPath $obPath -Force -ErrorAction SilentlyContinue
+    }
+}
+
 Write-Host "Installed $PluginName -> $TargetPath"
 
 # Restart our own running context_panel sidecar process so Antigravity (restart_policy: always)
-# immediately spawns a fresh Node instance with updated backend modules.
+# immediately spawns a fresh process with updated backend modules.
+# Note: Antigravity runs sidecars via agy-node.cmd -> Antigravity.exe (not node.exe),
+# so main.mjs writes its PID into .sidecar.pid for reliable targeting.
 try {
-    $sidecarProcs = Get-CimInstance Win32_Process -Filter "Name='node.exe'" -ErrorAction SilentlyContinue |
-        Where-Object { $_.CommandLine -and $_.CommandLine -match 'context_panel' }
+    $stoppedPids = New-Object System.Collections.Generic.HashSet[int]
+    $pidFile = Join-Path $TargetPath 'sidecars\context_panel\.sidecar.pid'
+    if (Test-Path $pidFile) {
+        $rawPid = (Get-Content -LiteralPath $pidFile -ErrorAction SilentlyContinue | Select-Object -First 1)
+        $parsedPid = 0
+        if ($rawPid -and [int]::TryParse($rawPid.Trim(), [ref]$parsedPid) -and $parsedPid -gt 0) {
+            $proc = Get-Process -Id $parsedPid -ErrorAction SilentlyContinue
+            if ($proc) {
+                Stop-Process -Id $parsedPid -Force -ErrorAction SilentlyContinue
+                [void]$stoppedPids.Add($parsedPid)
+                Write-Host "Restarted running context_panel sidecar via PID file (old PID=$parsedPid)"
+            }
+        }
+    }
+
+    $sidecarProcs = Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
+        Where-Object {
+            $_.CommandLine -and
+            $_.CommandLine -match 'context_panel' -and
+            $_.ProcessId -ne $PID -and
+            -not $stoppedPids.Contains([int]$_.ProcessId)
+        }
     foreach ($p in $sidecarProcs) {
         Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue
         Write-Host "Restarted running context_panel sidecar (old PID=$($p.ProcessId))"

@@ -8,7 +8,8 @@ const path = require('node:path');
 const { loadConfig, DEFAULT_CONFIG_PATH } = require('../lib/config');
 const { analyzeTranscriptFile } = require('../lib/transcript');
 const { getStateFilePath, loadState } = require('../lib/state');
-const { formatCliStatus, formatCliUsage, formatTokens } = require('../lib/format');
+const { formatCliStatus, formatCliUsage, formatCliScan, formatTokens } = require('../lib/format');
+const { scanWorkspaceLargeFiles } = require('../lib/file-guard');
 const { computeUsageReport } = require('../lib/usage');
 const { sendWindowsToast } = require('../lib/notify');
 const {
@@ -151,11 +152,14 @@ async function main() {
     }
 
     if (args['open-chat']) {
+      const inheritedModel =
+        args.model ||
+        (metrics.model && metrics.model !== 'unknown' ? metrics.model : '');
       const created = await createHandoffConversation({
         handoffPath,
         handoffContent: content,
         title: args.title || 'Session Handoff',
-        model: args.model || '',
+        model: inheritedModel,
         env: process.env,
       });
       const newId = created?.conversation?.id || created?.id || '';
@@ -180,6 +184,18 @@ async function main() {
     return;
   }
 
+  if (cmd === 'scan') {
+    const targetDir = args.dir || args._[1] || process.cwd();
+    const limitTokens = args.limit ? Number(args.limit) : undefined;
+    const report = scanWorkspaceLargeFiles(targetDir, config, { limitTokens });
+    if (args.json) {
+      console.log(JSON.stringify(report, null, 2));
+      return;
+    }
+    console.log(formatCliScan(report));
+    return;
+  }
+
   if (cmd === 'test-toast') {
     const sent = sendWindowsToast(
       'Context Monitor — тест уведомления',
@@ -190,7 +206,7 @@ async function main() {
   }
 
   console.error(`Unknown command: ${cmd}`);
-  console.error('Usage: node scripts/cli.js <status|top|usage|handoff|config|test-toast> [options]');
+  console.error('Usage: node scripts/cli.js <status|top|usage|scan|handoff|config|test-toast> [options]');
   process.exitCode = 1;
 }
 

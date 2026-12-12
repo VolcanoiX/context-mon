@@ -221,7 +221,7 @@ test('hook scripts end-to-end produce strict valid protojson output', () => {
     const out = JSON.parse(proc.stdout);
     assert.ok(Array.isArray(out.injectSteps));
     assert.equal(out.injectSteps.length, 1);
-    assert.ok(out.injectSteps[0].systemMessage.metadata.user_markdown.includes('31.0%'));
+    assert.equal(out.injectSteps[0].systemMessage.metadata, undefined);
     assert.ok(out.injectSteps[0].systemMessage.systemMessage.includes('/compact'));
 
     // Second invocation with no change returns {}
